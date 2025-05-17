@@ -61,6 +61,7 @@ const Feed: React.FC = () => {
       // Filter only approved posts
       const approvedPosts = response.data.filter((post: Post) => post.approved);
       setPosts(approvedPosts);
+      console.log(approvedPosts);
     } catch (err) {
       setError('Failed to fetch posts');
       console.error('Error fetching posts:', err);

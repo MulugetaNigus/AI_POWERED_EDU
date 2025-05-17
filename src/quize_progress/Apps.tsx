@@ -23,7 +23,7 @@ function AppContent() {
 
   // get current user and get the current user credit based on the current user email
   useEffect(() => {
-    const email = user?.emailAddresses[0]?.emailAddress; // Safely access email
+    const email = user?.emailAddresses[0]?.emailAddress;
     setuserEmail(email);
 
     if (email) {

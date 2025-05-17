@@ -66,9 +66,17 @@ const PostCreation: React.FC = () => {
     formData.append('approved', 'false');
     formData.append('tags', JSON.stringify(tags));
 
-    postImages.forEach((image) => {
-      formData.append('images', image);
+    // Append each image file to FormData with proper field name
+    postImages.forEach((image, index) => {
+      if (image) {
+        formData.append('images', image, image.name || `image-${index}.jpg`);
+      }
     });
+    
+    // Log FormData contents for debugging
+    for (let [key, value] of formData.entries()) {
+      console.log(key, value);
+    }
 
     try {
       const result = await axios.post(
@@ -85,6 +93,9 @@ const PostCreation: React.FC = () => {
       toast.success('Successfully Posted!', {
         position: 'top-right',
       });
+      console.log(formData);
+      console.log(result)
+
 
       // Reset form
       setPostContent('');

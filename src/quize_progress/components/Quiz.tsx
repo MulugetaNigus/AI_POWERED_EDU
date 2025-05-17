@@ -101,8 +101,8 @@ export default function Quiz({ subject, grade }: QuizProps) {
   }, [isSignedIn, user])
 
   // get current user id
-  const getCurrentUserId = () => {
-    setuserEmail(user?.emailAddresses[0].emailAddress);
+  const getCurrentUserId = async () => {
+    await setuserEmail(user?.emailAddresses[0].emailAddress);
     axios
       .get(`https://extreamx-backend.onrender.com/api/v1/onboard?email=${userEmail}`)
       .then((response) => {
@@ -145,8 +145,8 @@ export default function Quiz({ subject, grade }: QuizProps) {
         try {
           // Determine credit cost based on difficulty level
           let creditCost = 0;
-          
-          switch(difficulty.toLowerCase()) {
+
+          switch (difficulty.toLowerCase()) {
             case 'easy':
               creditCost = 75; // Basic difficulty costs less
               break;
@@ -159,16 +159,17 @@ export default function Quiz({ subject, grade }: QuizProps) {
             default:
               creditCost = 100; // Default cost
           }
-          
+
           // Additional cost based on user's plan
           if (canAccessDetailedAnalytics) {
             // Premium users get more detailed analytics, which costs more
             creditCost += 50;
           }
-          
+
           const response = await axios.put(
-            `https://extreamx-backend.onrender.com/api/v1/onboard/credit/${userID}`,
-            { tokensUsed: creditCost }
+            `https://extreamx-backend.onrender.com/api/v1/onboard/credit/${userID}/${10}`
+            // `https://extreamx-backend.onrender.com/api/v1/onboard/credit/${userID}`,
+            // { tokensUsed: creditCost }
           );
           console.log("Quiz generation credits deducted:", creditCost);
           console.log("Updated credits:", response.data.remainingCredits);
@@ -404,7 +405,7 @@ export default function Quiz({ subject, grade }: QuizProps) {
         </button>
       )}
 
-      {showExplanation && currentQuestion === questions.length - 1 && (
+      {/* {showExplanation && currentQuestion === questions.length - 1 && (
         <div className="mt-6 space-y-4">
           <button
             onClick={() => {
@@ -413,10 +414,10 @@ export default function Quiz({ subject, grade }: QuizProps) {
             className="w-full py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
           >
             Show Results
-          </button>
+          </button> */}
 
           {/* Detailed Analytics Button with Access Control */}
-          <div className="relative">
+          {/* <div className="relative">
             <button
               onClick={() => {
                 if (canAccessDetailedAnalytics) {
@@ -443,7 +444,7 @@ export default function Quiz({ subject, grade }: QuizProps) {
             </button>
 
             {/* Tooltip for premium feature */}
-            {!canAccessDetailedAnalytics && (
+            {/* {!canAccessDetailedAnalytics && (
               <div className="absolute z-10 w-64 p-3 mt-2 left-1/2 -translate-x-1/2 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 opacity-0 group-hover:opacity-100 invisible group-hover:visible transition-all duration-200 pointer-events-none">
                 <div className="flex items-start space-x-3">
                   <div className="p-1.5 bg-amber-100 dark:bg-amber-900/30 rounded-full">
@@ -459,8 +460,27 @@ export default function Quiz({ subject, grade }: QuizProps) {
               </div>
             )}
           </div>
+        </div> */}
+      {/* )}  */}
+
+      {/* Feedback Generation Modal */}
+      <Dialog open={waitUntillFeedback} onClose={() => {}} className="relative z-50">
+        <DialogBackdrop className="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" />
+        <div className="fixed inset-0 flex items-center justify-center p-4">
+          <DialogPanel className="w-full max-w-md transform overflow-hidden rounded-lg bg-white dark:bg-gray-800 shadow-xl transition-all">
+            <div className="p-6 text-center">
+              <Loader2 className="w-12 h-12 text-blue-600 dark:text-blue-400 animate-spin mx-auto mb-4" />
+              <DialogTitle as="h3" className="text-lg font-semibold text-gray-900 dark:text-white">
+                Generating Feedback
+              </DialogTitle>
+              <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
+                Please wait while we analyze your quiz results and generate personalized feedback.
+              </p>
+            </div>
+          </DialogPanel>
         </div>
-      )}
+      </Dialog>
+
       <ToastContainer
         draggable
         pauseOnHover={true}

@@ -175,7 +175,7 @@ export default function Subscription() {
             }
           );
           if (res.data) {
-            alert(res.data.success);
+            // alert(res.data.success);
             // Redirect to the checkout URL
             window.location.href = response.data.data.checkout_url;
             return response.data;

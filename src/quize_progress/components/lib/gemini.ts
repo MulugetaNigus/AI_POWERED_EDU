@@ -1,12 +1,55 @@
-import axios from 'axios';
-// import { useState } from 'react';
+import axios, { AxiosError } from 'axios';
 
-// const API_URL = 'http://127.0.0.1:8000';
 const API_URL = 'https://tuned-models.onrender.com';
-// const API_URL = 'https://python-gemini-doc-backend.onrender.com';
-// const [selectedSubject, setselectedSubject] = useState("");
+const MAX_RETRIES = 3;
+const INITIAL_DELAY_MS = 1000; // 1 second initial delay
 
-// implement useEffect here to fetch the users grade level from localstorage here
+/**
+ * Retry a function with exponential backoff
+ * @param fn The async function to retry
+ * @param maxRetries Maximum number of retry attempts
+ * @param initialDelayMs Initial delay between retries in milliseconds
+ * @returns The result of the function if successful
+ * @throws The last error if all retries fail
+ */
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  maxRetries: number = MAX_RETRIES,
+  initialDelayMs: number = INITIAL_DELAY_MS
+): Promise<T> {
+  let lastError: Error | null = null;
+  
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error as Error;
+      
+      // Don't retry for non-retryable errors
+      if (axios.isAxiosError(error)) {
+        const status = error.response?.status;
+        // Don't retry for client errors (4xx) except 429 (Too Many Requests)
+        if (status && status >= 400 && status < 500 && status !== 429) {
+          throw error;
+        }
+      }
+      
+      // If we've reached max retries, stop
+      if (attempt === maxRetries) break;
+      
+      // Calculate delay with exponential backoff and jitter
+      const delayMs = initialDelayMs * Math.pow(2, attempt) * (0.5 + 0.5 * Math.random());
+      
+      console.warn(`Attempt ${attempt + 1} failed. Retrying in ${Math.round(delayMs)}ms...`, error);
+      
+      // Wait before retrying
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+    }
+  }
+  
+  throw lastError || new Error('Unknown error occurred');
+}
+
 // Get user grade level from localStorage
 let userGradeLevel: number;
 const getUserGradeLevel = () => {
@@ -24,138 +67,154 @@ const getUserGradeLevel = () => {
 
 userGradeLevel = getUserGradeLevel();
 
-
 function cleanJsonResponse(response: string): string {
   try {
+    // Log raw response for debugging
+    console.log('Raw API response:', response);
+
+    // Remove markdown code blocks and trim whitespace
+    let cleaned = response
+      .replace(/```(?:json|python)?\n?|\n?```/g, '')
+      .replace(/^\s*[\r\n]+|[\r\n]+\s*$/g, '')
+      .trim();
+
+    // Remove trailing non-JSON characters (e.g., "ge")
+    cleaned = cleaned.replace(/[^{}[\],":\w\s]*$/g, '');
+
+    // Try parsing as-is first
+    try {
+      JSON.parse(cleaned);
+      return cleaned;
+    } catch (e) {
+      console.log('Initial JSON parsing failed, attempting to clean response');
+    }
+
     // Check if the response is Python code
-    if (response.includes('def generate') || response.trim().startsWith('def ')) {
+    if (response.includes('def ') || response.includes('return ')) {
       console.log('Detected Python code in response, attempting to extract JSON data');
-      
+
       // Look for return statement with JSON data
       const returnMatch = response.match(/return\s+({[\s\S]*})/);
       if (returnMatch && returnMatch[1]) {
-        // Extract the JSON object from the return statement
         let jsonStr = returnMatch[1].trim();
-        
-        // Replace Python syntax with JSON syntax
         jsonStr = jsonStr
-          .replace(/'/g, '"')                 // Replace single quotes with double quotes
-          .replace(/True/g, 'true')           // Replace Python True with JSON true
-          .replace(/False/g, 'false')         // Replace Python False with JSON false
-          .replace(/None/g, 'null');          // Replace Python None with JSON null
-        
+          .replace(/'/g, '"')
+          .replace(/True/g, 'true')
+          .replace(/False/g, 'false')
+          .replace(/None/g, 'null');
         return fixJsonSyntax(jsonStr);
       }
-      
-      // If we can't find a return statement, look for a dictionary definition
+
+      // Look for dictionary definitions
       const dictMatch = response.match(/question_set\s*=\s*(\[[\s\S]*?\])/);
       const topicsMatch = response.match(/topics\s*=\s*(\[[\s\S]*?\])/);
       const improvementMatch = response.match(/improvementAreas\s*=\s*(\[[\s\S]*?\])/);
-      
+
       if (dictMatch && topicsMatch && improvementMatch) {
         let questions = dictMatch[1]
           .replace(/'/g, '"')
           .replace(/True/g, 'true')
           .replace(/False/g, 'false')
           .replace(/None/g, 'null');
-          
         let topics = topicsMatch[1]
           .replace(/'/g, '"')
           .replace(/True/g, 'true')
           .replace(/False/g, 'false')
           .replace(/None/g, 'null');
-          
         let improvements = improvementMatch[1]
           .replace(/'/g, '"')
           .replace(/True/g, 'true')
           .replace(/False/g, 'false')
           .replace(/None/g, 'null');
-          
         return fixJsonSyntax(`{"questions": ${questions}, "topics": ${topics}, "improvementAreas": ${improvements}}`);
       }
     }
-    
-    // Standard JSON cleaning
-    let cleaned = response.replace(/```(?:json|python)?\n?|\n?```/g, '');
-    
-    // Find the first { and last } to extract just the JSON part
-    const startIndex = cleaned.indexOf('{');
-    const endIndex = cleaned.lastIndexOf('}');
-    
-    if (startIndex !== -1 && endIndex !== -1) {
-      cleaned = cleaned.substring(startIndex, endIndex + 1);
-    }
-    
-    cleaned = cleaned.trim();
-    return fixJsonSyntax(cleaned);
-  } catch (error) {
-    console.error('Error cleaning JSON response:', error);
-    throw new Error('Failed to clean response');
-  }
-}
 
-// Function to fix common JSON syntax errors
-function fixJsonSyntax(jsonStr: string): string {
-  try {
-    // Try parsing as is first
-    JSON.parse(jsonStr);
-    return jsonStr;
-  } catch (error) {
-    console.log('Attempting to fix JSON syntax errors');
-    
-    // Fix missing quotes in array elements
-    let fixed = jsonStr;
-    
-    // Fix missing closing quotes in array elements
-    fixed = fixed.replace(/\[\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)(?!\s*")/g, '["$1", "$2", "$3", "$4"');
-    
-    // Fix missing opening quotes in array elements
-    fixed = fixed.replace(/\[\s*([^"][^,]*),\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)"\s*\]/g, '["$1", "$2", "$3", "$4"]');
-    
-    // Fix missing quotes in the middle of arrays
-    fixed = fixed.replace(/",\s*([^"][^,]*),\s*"/g, '", "$1", "');
-    
-    // Fix missing quotes around property names
-    fixed = fixed.replace(/([{,]\s*)([a-zA-Z0-9_]+)(\s*:)/g, '$1"$2"$3');
-    
-    // Fix missing commas between array elements
-    fixed = fixed.replace(/"([^"]*)"\s*"([^"]*)"/g, '"$1", "$2"');
-    
-    // Fix missing commas between objects in arrays
-    fixed = fixed.replace(/}\s*{/g, '}, {');
-    
-    // Fix trailing commas in arrays and objects
-    fixed = fixed.replace(/,\s*}/g, '}');
-    fixed = fixed.replace(/,\s*\]/g, ']');
-    
-    try {
-      // Verify the fixed JSON is valid
-      JSON.parse(fixed);
-      return fixed;
-    } catch (fixError) {
-      console.error('Failed to fix JSON syntax:', fixError);
-      
-      // Try a more aggressive approach - manually fix the specific error in the example
-      if (jsonStr.includes('"Normal force]')) {
-        fixed = jsonStr.replace('"Normal force]', '"Normal force"]');
-        
-        try {
-          JSON.parse(fixed);
-          return fixed;
-        } catch (e) {
-          console.error('Failed to fix specific JSON error');
-        }
+    // Fallback: Extract the largest valid JSON object
+    let i = cleaned.length;
+    while (i > 0) {
+      try {
+        const substring = cleaned.substring(0, i);
+        JSON.parse(substring);
+        return substring;
+      } catch {
+        i--;
       }
-      
-      throw new Error('Failed to fix JSON syntax errors');
     }
+
+    console.error('Failed to extract valid JSON from response:', response);
+    throw new Error('No valid JSON found in response');
+  } catch (error) {
+    console.error('Error cleaning JSON response:', error, 'Raw response:', response);
+    throw error;
   }
 }
 
-// difficulty types
-// type difficultyLevel = "easy" | "medium" | "hard";
+function fixJsonSyntax(jsonStr: string): string {
+  let fixed = jsonStr;
 
-// For analyzing uploaded PDF content
+  // Count open/close braces and brackets
+  let openBraces = 0;
+  let openBrackets = 0;
+  for (const char of fixed) {
+    if (char === '{') openBraces++;
+    if (char === '}') openBraces--;
+    if (char === '[') openBrackets++;
+    if (char === ']') openBrackets--;
+  }
+
+  // Add missing closing braces/brackets
+  while (openBraces > 0) {
+    fixed += '}';
+    openBraces--;
+  }
+  while (openBrackets > 0) {
+    fixed += ']';
+    openBrackets--;
+  }
+
+  // Fix common JSON issues
+  fixed = fixed
+    // Fix missing quotes around property names
+    .replace(/([{,]\s*)([a-zA-Z0-9_]+)(\s*:)/g, '$1"$2"$3')
+    // Fix single quotes to double quotes
+    .replace(/'/g, '"')
+    // Fix Python boolean/null values
+    .replace(/True/g, 'true')
+    .replace(/False/g, 'false')
+    .replace(/None/g, 'null')
+    // Fix trailing commas
+    .replace(/,\s*}/g, '}')
+    .replace(/,\s*\]/g, ']')
+    // Fix missing commas between array elements
+    .replace(/"\s*"([^"]*)"/g, '", "$1"')
+    // Fix missing commas between objects
+    .replace(/}\s*{/g, '}, {')
+    // Fix unclosed quotes in arrays
+    .replace(/\[\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)(?!\s*")/g, '["$1", "$2", "$3", "$4"]')
+    .replace(/\[\s*([^"][^,]*),\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)"\s*\]/g, '["$1", "$2", "$3", "$4"]')
+    .replace(/",\s*([^"][^,]*),\s*"/g, '", "$1", "');
+
+  try {
+    JSON.parse(fixed);
+    return fixed;
+  } catch (error) {
+    console.error('Failed to fix JSON syntax:', error);
+    // Try extracting the largest valid JSON substring
+    let i = fixed.length;
+    while (i > 0) {
+      try {
+        const substring = fixed.substring(0, i);
+        JSON.parse(substring);
+        return substring;
+      } catch {
+        i--;
+      }
+    }
+    throw new Error('Failed to fix JSON syntax errors');
+  }
+}
+
 export async function analyzePDFContent(content: string) {
   try {
     const prompt = `
@@ -183,9 +242,7 @@ export async function analyzePDFContent(content: string) {
       }
     `;
 
-    // const response = await axios.post(`${API_URL}/ask`, {
     const response = await axios.post(`${API_URL}/process_pdf`, {
-      // process_pdf
       question: prompt,
       content: content,
       subject: "uploaded"
@@ -218,10 +275,8 @@ export async function analyzePDFContent(content: string) {
   }
 }
 
-
-// For generating questions based on a selected subject
 export async function generateQuestionsForSubject(subject: string, difficulty: string) {
-  try {
+  return withRetry(async () => {
     console.log('Generating questions for subject:', subject);
     console.log('difficulty level:', difficulty);
 
@@ -270,64 +325,50 @@ export async function generateQuestionsForSubject(subject: string, difficulty: s
     }
 
     const cleanedResponse = cleanJsonResponse(response.data.answer);
-    
-    try {
-      const parsedResponse = JSON.parse(cleanedResponse);
+    console.log('Cleaned response:', cleanedResponse);
 
-      if (!parsedResponse.questions || !Array.isArray(parsedResponse.questions)) {
-        throw new Error('Invalid questions format in response');
-      }
+    const parsedResponse = JSON.parse(cleanedResponse);
 
-      // Validate and fix each question
-      parsedResponse.questions = parsedResponse.questions.map((question: any, index: number) => {
-        // Ensure all required fields exist
-        if (!question.text) question.text = `Question ${index + 1}`;
-        if (!Array.isArray(question.options) || question.options.length !== 4) {
-          question.options = question.options || [];
-          // Fill missing options
-          while (question.options.length < 4) {
-            question.options.push(`Option ${question.options.length + 1}`);
-          }
-        }
-        if (typeof question.correctAnswer !== 'number' || question.correctAnswer < 0 || question.correctAnswer > 3) {
-          question.correctAnswer = 0;
-        }
-        if (!question.explanation) {
-          question.explanation = `Explanation for question ${index + 1}`;
-        }
-        return question;
-      });
-
-      // Ensure topics and improvementAreas exist
-      if (!Array.isArray(parsedResponse.topics) || parsedResponse.topics.length === 0) {
-        parsedResponse.topics = [`${subject} Topics`];
-      }
-      
-      if (!Array.isArray(parsedResponse.improvementAreas) || parsedResponse.improvementAreas.length === 0) {
-        parsedResponse.improvementAreas = [{
-          topic: `${subject} Study`,
-          description: "Review the material and practice more questions."
-        }];
-      }
-
-      return parsedResponse;
-    } catch (parseError) {
-      console.error('Failed to parse response:', cleanedResponse);
-      throw new Error('Invalid response format from AI service');
+    if (!parsedResponse.questions || !Array.isArray(parsedResponse.questions)) {
+      throw new Error('Invalid questions format in response');
     }
-  } catch (error) {
-    console.error('Question generation error:', error);
-    if (axios.isAxiosError(error)) {
-      throw new Error(`Server error: ${error.response?.data?.message || error.message}`);
+
+    // Validate and fix each question
+    parsedResponse.questions = parsedResponse.questions.map((question: any, index: number) => {
+      if (!question.text) question.text = `Question ${index + 1}`;
+      if (!Array.isArray(question.options) || question.options.length !== 4) {
+        question.options = question.options || [];
+        while (question.options.length < 4) {
+          question.options.push(`Option ${question.options.length + 1}`);
+        }
+      }
+      if (typeof question.correctAnswer !== 'number' || question.correctAnswer < 0 || question.correctAnswer > 3) {
+        question.correctAnswer = 0;
+      }
+      if (!question.explanation) {
+        question.explanation = `Explanation for question ${index + 1}`;
+      }
+      return question;
+    });
+
+    if (!Array.isArray(parsedResponse.topics) || parsedResponse.topics.length === 0) {
+      parsedResponse.topics = [`${subject} Topics`];
     }
-    throw new Error('Failed to generate questions');
-  }
+    if (!Array.isArray(parsedResponse.improvementAreas) || parsedResponse.improvementAreas.length === 0) {
+      parsedResponse.improvementAreas = [{
+        topic: `${subject} Study`,
+        description: "Review the material and practice more questions."
+      }];
+    }
+
+    return parsedResponse;
+  });
 }
 
 export async function generatePersonalizedFeedback(answers: any[], topics: string[], subject: string) {
-  try {
+  return withRetry(async () => {
     const prompt = `
-Based on the provided quiz answers and topics, analyze the user's performance to offer personalized learning feedback. Identify strengths and weaknesses. For each weakness, generate specific improvement actions and recommend relevant online resources such as websites and YouTube videos url for youtube like this https://www.youtube.com/topic_name and for the websites like this https://www.google.com/topic_name. If no weaknesses are found, add an encouraging narrative in the strengths section to motivate the user.
+Based on the provided quiz answers and topics, analyze the user's performance to offer personalized learning feedback. Identify strengths and weaknesses. For each weakness, generate specific improvement actions and recommend relevant online resources such as websites and YouTube videos url for youtube like this https://www.youtube.com/results?search_query=topic_name and for the websites like this https://www.google.com/search?q=topic_name. If no weaknesses are found, add an encouraging narrative in the strengths section to motivate the user.
 
 Return ONLY a JSON object with the following structure (no additional explanations or markdown):
 
@@ -348,14 +389,12 @@ Answers: ${JSON.stringify(answers)}
 Topics: ${JSON.stringify(topics)}
 `;
 
-
     const response = await axios.post(`${API_URL}/api/tuned-model/generate`, {
       question: prompt,
       answers: answers,
       topics: topics,
-      // subject: subject
       subject: subject,
-      grade: userGradeLevel 
+      grade: userGradeLevel
     });
 
     if (!response.data || !response.data.answer) {
@@ -367,7 +406,6 @@ Topics: ${JSON.stringify(topics)}
     try {
       const parsedResponse = JSON.parse(cleanedResponse);
 
-      // Validate response structure
       if (!parsedResponse.strengths || !parsedResponse.weaknesses || !parsedResponse.recommendations) {
         throw new Error('Invalid feedback format in response');
       }
@@ -377,14 +415,5 @@ Topics: ${JSON.stringify(topics)}
       console.error('Failed to parse feedback response:', cleanedResponse);
       throw new Error('Invalid feedback format from AI service');
     }
-  } catch (error) {
-    console.error('Feedback generation error:', error);
-    if (axios.isAxiosError(error)) {
-      throw new Error(`Server error: ${error.response?.data?.message || error.message}`);
-    }
-    if (error instanceof Error) {
-      throw new Error(`Failed to generate feedback: ${error.message}`);
-    }
-    throw new Error('Failed to generate feedback');
-  }
+  });
 }
