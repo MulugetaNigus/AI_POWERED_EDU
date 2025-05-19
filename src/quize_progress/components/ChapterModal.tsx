@@ -4,7 +4,7 @@ import { X, Book, ChevronDown } from 'lucide-react';
 interface ChapterModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onStartQuiz: (startChapter: string, endChapter: string) => void;
+  onStartQuiz: (difficulty: string, numQuestions: number) => void;
   subject: string;
   grade: string;
 }
@@ -13,12 +13,13 @@ const DIFFICULTY_LEVELS = ['easy' , 'intermediate', 'hard'];
 
 export default function ChapterModal({ isOpen, onClose, onStartQuiz, subject, grade }: ChapterModalProps) {
   const [difficulty, setDifficulty] = useState<string>('');
+  const [numQuestions, setNumQuestions] = useState<number>(5);
 
   if (!isOpen) return null;
 
   const handleStartQuiz = () => {
     if (difficulty) {
-      onStartQuiz(difficulty, difficulty);
+      onStartQuiz(difficulty, numQuestions);
     }
   };
 
@@ -41,11 +42,11 @@ export default function ChapterModal({ isOpen, onClose, onStartQuiz, subject, gr
             <div className="flex items-center gap-2 mb-2">
               <Book className="w-6 h-6 text-blue-600 dark:text-blue-400" />
               <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                Choose Quiz Difficulty
+                Configure Your Quiz
               </h3>
             </div>
             <p className="text-sm text-gray-500 dark:text-gray-400">
-              Select the difficulty level for your {subject} quiz
+              Customize your {subject} quiz settings
             </p>
           </div>
 
@@ -69,6 +70,26 @@ export default function ChapterModal({ isOpen, onClose, onStartQuiz, subject, gr
                 </select>
                 <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                Number of Questions
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="10"
+                value={numQuestions}
+                onChange={(e) => setNumQuestions(Math.min(10, Math.max(1, parseInt(e.target.value) || 5)))}
+                className="block w-full pl-3 pr-3 py-2 text-base border-gray-300 dark:border-gray-600 dark:bg-gray-700 focus:outline-none focus:ring-blue-500 focus:border-blue-500 rounded-md"
+              />
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Min: 1, Max: 10</p>
+              {numQuestions > 5 && (
+                <p className="mt-1 text-xs text-amber-500 dark:text-amber-400">
+                  Note: Generating more than 5 questions may take longer and occasionally result in partial results.
+                </p>
+              )}
             </div>
 
             <button

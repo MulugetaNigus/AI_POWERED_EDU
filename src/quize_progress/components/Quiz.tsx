@@ -116,10 +116,10 @@ export default function Quiz({ subject, grade }: QuizProps) {
       });
   };
 
-  const startQuiz = async (difficulty: string) => {
+  const startQuiz = async (difficulty: string, numQuestions: number = 5) => {
     console.log("subject: ", subject);
     console.log("from difficulty: ", difficulty);
-    console.log("to difficulty: ", difficulty);
+    console.log("number of questions: ", numQuestions);
     if (!subject) {
       setError("Please select a subject first");
       return;
@@ -130,7 +130,7 @@ export default function Quiz({ subject, grade }: QuizProps) {
     setIsRetrying(false);
 
     try {
-      const result = await generateQuestionsForSubject(subject, difficulty);
+      const result = await generateQuestionsForSubject(subject, difficulty, numQuestions);
       console.log("this is the return from the QUESTION GENERATOR: ", result);
       updateQuestions(result.questions);
       updateTopics(result.topics);

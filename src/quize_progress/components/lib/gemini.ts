@@ -72,6 +72,12 @@ function cleanJsonResponse(response: string): string {
     // Log raw response for debugging
     console.log('Raw API response:', response);
 
+    // Check for empty or extremely short responses
+    if (!response || response.length < 10) {
+      console.error('Response too short:', response);
+      throw new Error('API response too short to contain valid JSON');
+    }
+
     // Remove markdown code blocks and trim whitespace
     let cleaned = response
       .replace(/```(?:json|python)?\n?|\n?```/g, '')
@@ -80,6 +86,70 @@ function cleanJsonResponse(response: string): string {
 
     // Remove trailing non-JSON characters (e.g., "ge")
     cleaned = cleaned.replace(/[^{}[\],":\w\s]*$/g, '');
+
+    // Fix common issues with incomplete JSON
+    // Look for obvious truncation and try to complete the structure
+    if (cleaned.includes('"text') && !cleaned.includes('"explanation"')) {
+      console.log('Detected incomplete JSON, attempting to fix structure');
+      
+      // Count opening and closing brackets to check for balance
+      const openBraces = (cleaned.match(/{/g) || []).length;
+      const closeBraces = (cleaned.match(/}/g) || []).length;
+      const openBrackets = (cleaned.match(/\[/g) || []).length;
+      const closeBrackets = (cleaned.match(/\]/g) || []).length;
+      
+      // If we have unbalanced brackets, try to balance them
+      if (openBraces > closeBraces || openBrackets > closeBrackets) {
+        console.log('Unbalanced JSON structure detected, attempting to balance');
+        
+        // Extract what appears to be the questions array
+        const questionsMatch = cleaned.match(/"questions"\s*:\s*\[(.+?)(?:\]|$)/s);
+        
+        if (questionsMatch) {
+          // Extract completed questions only
+          const questionsContent = questionsMatch[1];
+          const questionObjects = [];
+          let depth = 0;
+          let start = 0;
+          
+          // Parse individual question objects by tracking braces
+          for (let i = 0; i < questionsContent.length; i++) {
+            if (questionsContent[i] === '{') {
+              if (depth === 0) start = i;
+              depth++;
+            } else if (questionsContent[i] === '}') {
+              depth--;
+              if (depth === 0) {
+                questionObjects.push(questionsContent.substring(start, i + 1));
+              }
+            }
+          }
+          
+          if (questionObjects.length > 0) {
+            // Rebuild the JSON with only complete question objects
+            try {
+              // Create a valid questions array
+              const validQuestionsArray = `[${questionObjects.join(',')}]`;
+              
+              // Check if we can parse this as JSON
+              JSON.parse(validQuestionsArray);
+              
+              // Rebuild a complete JSON object
+              const rebuilt = `{
+                "questions": ${validQuestionsArray},
+                "topics": ["General Topic"],
+                "improvementAreas": [{"topic": "General Study", "description": "Review the material and practice more questions."}]
+              }`;
+              
+              cleaned = rebuilt;
+              console.log('Successfully rebuilt JSON with', questionObjects.length, 'complete questions');
+            } catch (e) {
+              console.error('Failed to rebuild JSON from question objects:', e);
+            }
+          }
+        }
+      }
+    }
 
     // Try parsing as-is first
     try {
@@ -139,6 +209,26 @@ function cleanJsonResponse(response: string): string {
         return substring;
       } catch {
         i--;
+      }
+    }
+
+    // If we get here, try a more aggressive approach: look for valid question objects
+    const questionObjectsRegex = /\{\s*"text"\s*:\s*"[^"]+"\s*,\s*"options"\s*:\s*\[[^\]]+\]\s*,\s*"correctAnswer"\s*:\s*\d+\s*,\s*"explanation"\s*:\s*"[^"]+"\s*\}/g;
+    const questionObjects = response.match(questionObjectsRegex);
+    
+    if (questionObjects && questionObjects.length > 0) {
+      console.log('Extracted', questionObjects.length, 'valid question objects from response');
+      const validJson = `{
+        "questions": [${questionObjects.join(',')}],
+        "topics": ["Extracted Topic"],
+        "improvementAreas": [{"topic": "Study Review", "description": "Review the material and practice more questions."}]
+      }`;
+      
+      try {
+        JSON.parse(validJson);
+        return validJson;
+      } catch (e) {
+        console.error('Failed to create valid JSON from extracted question objects:', e);
       }
     }
 
@@ -275,93 +365,140 @@ export async function analyzePDFContent(content: string) {
   }
 }
 
-export async function generateQuestionsForSubject(subject: string, difficulty: string) {
+export async function generateQuestionsForSubject(subject: string, difficulty: string, numQuestions: number) {
   return withRetry(async () => {
     console.log('Generating questions for subject:', subject);
     console.log('difficulty level:', difficulty);
+    console.log('number of questions:', numQuestions);
 
-    const prompt = `
-    IMPORTANT: You MUST respond with ONLY a valid JSON object. DO NOT return Python code.
+    // Limit maximum questions to prevent API failures
+    const safeNumQuestions = Math.min(10, Math.max(1, numQuestions));
+    if (safeNumQuestions < numQuestions) {
+      console.log(`Limiting requested questions from ${numQuestions} to ${safeNumQuestions} for API stability`);
+    }
     
-    Generate ${subject} questions with difficulty level: ${difficulty}
+    // Try to generate questions with progressive fallback
+    let attemptedCount = safeNumQuestions;
+    let maxAttempts = 3;
+    let attempt = 0;
     
-    Return ONLY this JSON structure with proper JSON syntax:
-    {
-      "questions": [
+    while (attempt < maxAttempts) {
+      try {
+        console.log(`Attempt ${attempt + 1}: Generating ${attemptedCount} questions`);
+        
+        const prompt = `
+        IMPORTANT: You MUST respond with ONLY a valid JSON object. DO NOT return Python code.
+        
+        Generate ${subject} questions with difficulty level: ${difficulty}
+        
+        Return ONLY this JSON structure with proper JSON syntax:
         {
-          "text": "question text",
-          "options": ["option1", "option2", "option3", "option4"],
-          "correctAnswer": 0,
-          "explanation": "detailed explanation"
+          "questions": [
+            {
+              "text": "question text",
+              "options": ["option1", "option2", "option3", "option4"],
+              "correctAnswer": 0,
+              "explanation": "detailed explanation"
+            }
+          ],
+          "topics": ["topic1", "topic2"],
+          "improvementAreas": [
+            {
+              "topic": "topic name",
+              "description": "improvement details"
+            }
+          ]
         }
-      ],
-      "topics": ["topic1", "topic2"],
-      "improvementAreas": [
-        {
-          "topic": "topic name",
-          "description": "improvement details"
+        
+        Requirements:
+        1. Generate ${attemptedCount} multiple choice questions
+        2. Each question must have exactly 4 options
+        3. Provide detailed explanations
+        4. Cover diverse topics within ${subject}
+        5. Match the ${difficulty} difficulty level
+        6. DO NOT RETURN PYTHON CODE OR FUNCTIONS
+        7. ENSURE ALL QUOTES ARE PROPERLY CLOSED
+        `;
+
+        const response = await axios.post(`${API_URL}/api/tuned-model/generate`, {
+          question: prompt,
+          subject: subject,
+          grade: userGradeLevel
+        });
+
+        if (!response.data || !response.data.answer) {
+          throw new Error('Invalid response format from server');
         }
-      ]
+
+        try {
+          const cleanedResponse = cleanJsonResponse(response.data.answer);
+          console.log('Cleaned response:', cleanedResponse);
+
+          const parsedResponse = JSON.parse(cleanedResponse);
+
+          if (!parsedResponse.questions || !Array.isArray(parsedResponse.questions)) {
+            throw new Error('Invalid questions format in response');
+          }
+
+          // Validate and fix each question
+          parsedResponse.questions = parsedResponse.questions.map((question: any, index: number) => {
+            if (!question.text) question.text = `Question ${index + 1}`;
+            if (!Array.isArray(question.options) || question.options.length !== 4) {
+              question.options = question.options || [];
+              while (question.options.length < 4) {
+                question.options.push(`Option ${question.options.length + 1}`);
+              }
+            }
+            if (typeof question.correctAnswer !== 'number' || question.correctAnswer < 0 || question.correctAnswer > 3) {
+              question.correctAnswer = 0;
+            }
+            if (!question.explanation) {
+              question.explanation = `Explanation for question ${index + 1}`;
+            }
+            return question;
+          });
+
+          if (!Array.isArray(parsedResponse.topics) || parsedResponse.topics.length === 0) {
+            parsedResponse.topics = [`${subject} Topics`];
+          }
+          if (!Array.isArray(parsedResponse.improvementAreas) || parsedResponse.improvementAreas.length === 0) {
+            parsedResponse.improvementAreas = [{
+              topic: `${subject} Study`,
+              description: "Review the material and practice more questions."
+            }];
+          }
+
+          // If we successfully generated questions but fewer than requested, log a warning
+          if (parsedResponse.questions.length < attemptedCount) {
+            console.warn(`Requested ${attemptedCount} questions but only received ${parsedResponse.questions.length}`);
+          }
+
+          return parsedResponse;
+        } catch (parseError) {
+          console.error('Failed to parse response:', parseError);
+          // If parsing fails, reduce the number of questions and try again
+          throw parseError;
+        }
+      } catch (error) {
+        attempt++;
+        // If we've tried all attempts, throw the error
+        if (attempt >= maxAttempts) {
+          console.error(`Failed to generate questions after ${maxAttempts} attempts with different question counts`);
+          throw error;
+        }
+        
+        // Reduce the number of questions for the next attempt
+        // First attempt: use requested count, second: half the count, third: minimum of 3
+        if (attempt === 1) {
+          attemptedCount = Math.max(3, Math.floor(attemptedCount / 2));
+        } else {
+          attemptedCount = 3; // Minimum fallback
+        }
+        console.log(`Reducing to ${attemptedCount} questions for next attempt`);
+      }
     }
     
-    Requirements:
-    1. Generate 5 multiple choice questions
-    2. Each question must have exactly 4 options
-    3. Provide detailed explanations
-    4. Cover diverse topics within ${subject}
-    5. Match the ${difficulty} difficulty level
-    6. DO NOT RETURN PYTHON CODE OR FUNCTIONS
-    7. ENSURE ALL QUOTES ARE PROPERLY CLOSED
-    `;
-
-    const response = await axios.post(`${API_URL}/api/tuned-model/generate`, {
-      question: prompt,
-      subject: subject,
-      grade: userGradeLevel
-    });
-
-    if (!response.data || !response.data.answer) {
-      throw new Error('Invalid response format from server');
-    }
-
-    const cleanedResponse = cleanJsonResponse(response.data.answer);
-    console.log('Cleaned response:', cleanedResponse);
-
-    const parsedResponse = JSON.parse(cleanedResponse);
-
-    if (!parsedResponse.questions || !Array.isArray(parsedResponse.questions)) {
-      throw new Error('Invalid questions format in response');
-    }
-
-    // Validate and fix each question
-    parsedResponse.questions = parsedResponse.questions.map((question: any, index: number) => {
-      if (!question.text) question.text = `Question ${index + 1}`;
-      if (!Array.isArray(question.options) || question.options.length !== 4) {
-        question.options = question.options || [];
-        while (question.options.length < 4) {
-          question.options.push(`Option ${question.options.length + 1}`);
-        }
-      }
-      if (typeof question.correctAnswer !== 'number' || question.correctAnswer < 0 || question.correctAnswer > 3) {
-        question.correctAnswer = 0;
-      }
-      if (!question.explanation) {
-        question.explanation = `Explanation for question ${index + 1}`;
-      }
-      return question;
-    });
-
-    if (!Array.isArray(parsedResponse.topics) || parsedResponse.topics.length === 0) {
-      parsedResponse.topics = [`${subject} Topics`];
-    }
-    if (!Array.isArray(parsedResponse.improvementAreas) || parsedResponse.improvementAreas.length === 0) {
-      parsedResponse.improvementAreas = [{
-        topic: `${subject} Study`,
-        description: "Review the material and practice more questions."
-      }];
-    }
-
-    return parsedResponse;
+    throw new Error('Failed to generate questions after multiple attempts');
   });
 }
 
@@ -369,6 +506,13 @@ export async function generatePersonalizedFeedback(answers: any[], topics: strin
   return withRetry(async () => {
     const prompt = `
 Based on the provided quiz answers and topics, analyze the user's performance to offer personalized learning feedback. Identify strengths and weaknesses. For each weakness, generate specific improvement actions and recommend relevant online resources such as websites and YouTube videos url for youtube like this https://www.youtube.com/results?search_query=topic_name and for the websites like this https://www.google.com/search?q=topic_name. If no weaknesses are found, add an encouraging narrative in the strengths section to motivate the user.
+
+IMPORTANT INSTRUCTIONS FOR GENERATING RESOURCES:
+- Do NOT use placeholders like "topic_name" in URLs
+- Insert the ACTUAL topic name in the search URLs
+- Example: For a topic "Quadratic Equations", use "https://www.youtube.com/results?search_query=Quadratic+Equations" 
+- Make sure each resource URL contains the SPECIFIC topic it addresses
+- No generic search terms like "Extracted Topic" should be used
 
 Return ONLY a JSON object with the following structure (no additional explanations or markdown):
 
@@ -408,6 +552,59 @@ Topics: ${JSON.stringify(topics)}
 
       if (!parsedResponse.strengths || !parsedResponse.weaknesses || !parsedResponse.recommendations) {
         throw new Error('Invalid feedback format in response');
+      }
+
+      // Post-process the recommendations to ensure proper resource URLs
+      if (Array.isArray(parsedResponse.recommendations)) {
+        parsedResponse.recommendations = parsedResponse.recommendations.map((rec: any) => {
+          if (!rec.topic || typeof rec.topic !== 'string') {
+            rec.topic = subject || 'Subject Study';
+          }
+          
+          // The topic to use in search URLs
+          const searchTerm = rec.topic.replace(/\s+/g, '+');
+          
+          // Process resources to ensure valid URLs
+          if (Array.isArray(rec.resources)) {
+            rec.resources = rec.resources.map((resource: any) => {
+              // Check for generic or placeholder URLs and replace them
+              if (typeof resource === 'string') {
+                if (resource.includes('Extracted+Topic') || 
+                    resource.includes('topic_name') || 
+                    resource.includes('General+Topic')) {
+                  
+                  // Check if it's supposed to be a YouTube link
+                  if (resource.includes('youtube.com')) {
+                    return `https://www.youtube.com/results?search_query=${searchTerm}`;
+                  } 
+                  // Otherwise make it a Google search
+                  else {
+                    return `https://www.google.com/search?q=${searchTerm}`;
+                  }
+                }
+                
+                // If it's a proper URL but missing the topic, append it
+                if (resource.includes('search_query=') && !resource.includes(searchTerm)) {
+                  return resource.replace(/search_query=([^&]*)/, `search_query=${searchTerm}`);
+                }
+                
+                if (resource.includes('search?q=') && !resource.includes(searchTerm)) {
+                  return resource.replace(/search\?q=([^&]*)/, `search?q=${searchTerm}`);
+                }
+              }
+              
+              return resource;
+            });
+          } else {
+            // Create default resources if none exist
+            rec.resources = [
+              `https://www.google.com/search?q=${searchTerm}`,
+              `https://www.youtube.com/results?search_query=${searchTerm}`
+            ];
+          }
+          
+          return rec;
+        });
       }
 
       return parsedResponse;
