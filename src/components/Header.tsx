@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { BookOpen, LogIn, Menu, X, LogOut, Loader2, CreditCard, BookOpenCheck, Users, Trophy, Link2, Sparkles, HelpCircle, Crown, Lock } from 'lucide-react';
+import { BookOpen, LogIn, Menu, X, LogOut, Loader2, CreditCard, BookOpenCheck, Users, Trophy, Link2, Sparkles, HelpCircle, Crown, Lock, TestTube } from 'lucide-react';
 import ThemeToggle from './ThemeToggle';
 // import { signOut } from 'firebase/auth';
 import { UserButton, useUser } from '@clerk/clerk-react';
@@ -68,27 +68,56 @@ export default function Header({ creditVisibility, RerenderToUpdateCredit }: boo
 
   useEffect(() => {
     const fetchCredits = async () => {
-      if (!userEmail) return;
+      // Validate user email before making API request
+      if (!userEmail || typeof userEmail !== 'string' || !userEmail.includes('@')) {
+        console.error('Invalid or missing user email');
+        setCreditBalance(0);
+        setcurrentUserPlan('free');
+        return;
+      }
 
       setIsLoading(true);
       try {
-        const response = await axios.get(`https://extreamx-backend.onrender.com/api/v1/onboard?email=${userEmail}`);
-        const userData = response.data;
-        const currentUserData = userData.find((user: { email: string; }) => user.email === userEmail);
+        // Encode the email parameter to prevent injection attacks
+        const encodedEmail = encodeURIComponent(userEmail);
+        const response = await axios.get(`https://extreamx-backend.onrender.com/api/v1/onboard?email=${encodedEmail}`);
         
-        // Convert plan name to lowercase to match the expected format in subscriptionUtils
-        const planName = currentUserData?.plan?.toLowerCase() || 'free';
+        // Validate response data
+        if (!response.data || !Array.isArray(response.data)) {
+          throw new Error('Invalid response format from server');
+        }
+        
+        const userData = response.data;
+        const currentUserData = userData.find((user: { email: string; }) => 
+          user && typeof user === 'object' && user.email === userEmail
+        );
+        
+        // Validate and sanitize plan name
+        let planName = 'free';
+        if (currentUserData?.plan) {
+          // Convert plan name to lowercase to match the expected format in subscriptionUtils
+          planName = String(currentUserData.plan).toLowerCase();
+          // Ensure plan is one of the valid types
+          if (!['free', 'standard', 'premium'].includes(planName)) {
+            console.warn(`Unknown plan type: ${planName}, defaulting to free`);
+            planName = 'free';
+          }
+        }
+        
         setcurrentUserPlan(planName);
         console.log("Header - User plan:", planName);
         
-        if (currentUserData) {
+        // Validate and set credit balance
+        if (currentUserData && typeof currentUserData.credit === 'number') {
           setCreditBalance(currentUserData.credit);
         } else {
+          console.warn('Invalid or missing credit information');
           setCreditBalance(0);
         }
       } catch (error) {
         console.error("Error fetching credits:", error);
         setCreditBalance(0);
+        setcurrentUserPlan('free');
       } finally {
         setIsLoading(false);
       }
@@ -112,8 +141,24 @@ export default function Header({ creditVisibility, RerenderToUpdateCredit }: boo
     return location.pathname === path;
   };
 
-  // Convert currentUserPlan to the correct type for feature checks
-  const userPlanType = (currentUserPlan || 'free') as SubscriptionPlan;
+  // Validate and sanitize the plan type to ensure it's a valid subscription plan
+  const validatePlanType = (plan: string | undefined): SubscriptionPlan => {
+    if (!plan) return 'free';
+    
+    // Normalize the plan name to lowercase for consistent comparison
+    const normalizedPlan = plan.toLowerCase();
+    
+    // Validate against known plan types
+    if (['free', 'standard', 'premium'].includes(normalizedPlan)) {
+      return normalizedPlan as SubscriptionPlan;
+    }
+    
+    // Default to free plan if invalid plan type is provided
+    console.warn(`Invalid plan type: ${plan}, defaulting to free plan`);
+    return 'free';
+  };
+
+  const userPlanType = validatePlanType(currentUserPlan);
   
   // Determine if a user has access to specific features
   const hasProAccess = currentUserPlan !== "free";
@@ -123,15 +168,50 @@ export default function Header({ creditVisibility, RerenderToUpdateCredit }: boo
   // Navigation links with pro feature flags
   const navLinks = [
     { name: 'Exam', path: '/exam', icon: BookOpenCheck, requiresPro: false },
-    { name: 'Community', path: hasCommunityAccess ? '/community' : '/subscription', icon: Users, requiresPro: true },
-    { name: 'Resources', path: hasResourcesAccess ? '/resources' : '/subscription', icon: Link2, requiresPro: true },
+    { 
+      name: 'VLab', 
+      path: '/virtual-lab',
+      icon: TestTube, 
+      requiresPro: false,
+      featureType: 'virtual-lab'
+    },
+    { 
+      name: 'Community', 
+      // Validate community access before setting path
+      path: hasCommunityAccess ? '/community' : '/subscription', 
+      icon: Users, 
+      requiresPro: true,
+      featureType: 'community' // Add feature type for better validation
+    },
+    { 
+      name: 'Resources', 
+      // Validate resources access before setting path
+      path: hasResourcesAccess ? '/resources' : '/subscription', 
+      icon: Link2, 
+      requiresPro: true,
+      featureType: 'educational-resources' // Add feature type for better validation
+    },
   ];
 
-  // Check if a link requires a paid plan
+  // Check if a link requires a paid plan and validate access
   const handleProFeatureClick = (e: React.MouseEvent, link: any) => {
-    if (link.requiresPro && currentUserPlan === "free") {
+    // Validate that link is properly defined
+    if (!link || typeof link !== 'object') {
+      console.error('Invalid link object passed to handleProFeatureClick');
       e.preventDefault();
-      navigate('/subscription');
+      return;
+    }
+
+    // Check if the link requires pro features and user doesn't have access
+    if (link.requiresPro && (!currentUserPlan || currentUserPlan === "free")) {
+      e.preventDefault();
+      // Show tooltip before redirecting (if not already showing)
+      setShowProTooltip(link.name);
+      // Use setTimeout to give users a moment to see the tooltip
+      setTimeout(() => {
+        setShowProTooltip(null);
+        navigate('/subscription');
+      }, 1500);
     }
   };
 
@@ -185,7 +265,12 @@ export default function Header({ creditVisibility, RerenderToUpdateCredit }: boo
                 <Link
                   to={link.path}
                   onClick={(e) => handleProFeatureClick(e, link)}
-                  onMouseEnter={() => link.requiresPro && currentUserPlan === "free" ? setShowProTooltip(link.name) : null}
+                  onMouseEnter={() => {
+                    // Validate link properties before showing tooltip
+                    if (link && link.requiresPro && (!currentUserPlan || currentUserPlan === "free")) {
+                      setShowProTooltip(link.name);
+                    }
+                  }}
                   onMouseLeave={() => setShowProTooltip(null)}
                   className={`flex items-center font-medium transition-colors duration-200 ${isActive(link.path)
                     ? 'text-blue-600 dark:text-blue-400'
@@ -293,7 +378,7 @@ export default function Header({ creditVisibility, RerenderToUpdateCredit }: boo
                   >
                     <CreditCard className="w-5 h-5 text-blue-600 dark:text-blue-400" />
                     <span className="font-medium">Credits:</span>
-                    {isLoading ? <Loader2 className='w-4 h-4 animate-spin' /> : creditBalance}
+                    {isLoading ? <Loader2 className='w-4 h-4 animate-spin' /> : (creditBalance !== null ? creditBalance : 0)}
                   </motion.div>
                 )}
 

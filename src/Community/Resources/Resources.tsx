@@ -253,7 +253,7 @@ const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, onResourceUplo
                                     required
                                 >
                                     <option value="">Select Grade</option>
-                                    {[9, 10, 11, 12].map(grade => (
+                                    {[6, 8, 12].map(grade => (
                                         <option key={grade} value={grade}>{grade}</option>
                                     ))}
                                 </select>
@@ -459,7 +459,7 @@ const Resources: React.FC = () => {
                             onChange={(e) => setSelectedGrade(e.target.value ? Number(e.target.value) : null)}
                         >
                             <option value="">All Grades</option>
-                            {[9, 10, 11, 12].map(grade => (
+                            {[6, 8, 12].map(grade => (
                                 <option key={grade} value={grade}>Grade {grade}</option>
                             ))}
                         </select>

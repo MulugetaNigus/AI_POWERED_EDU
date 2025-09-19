@@ -1,20 +1,28 @@
 import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, BookOpen, Calendar } from "lucide-react";
+import { ExamDetails, ExamQuestionFromDB } from "./types";
 
 interface FormModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (details: ExamDetails) => void;
+  availableExams: ExamQuestionFromDB[];
 }
 
-const FormModal: React.FC<FormModalProps> = ({ isOpen, onClose, onSubmit }) => {
+const FormModal: React.FC<FormModalProps> = ({ isOpen, onClose, onSubmit, availableExams }) => {
   const [subject, setSubject] = useState("");
   const [period, setPeriod] = useState("");
   const [grade, setGrade] = useState("");
 
-  const subjects = ["Mathematics", "Physics", "Biology", "Chemistry", "History", "Computer Science"];
-  const periods = ["2020", "2021", "2022", "2023", "2024"];
+  // Get unique grades
+  const grades = Array.from(new Set(availableExams.map(e => e.grade)));
+  // Get unique subjects for selected grade
+  const subjects = grade ? Array.from(new Set(availableExams.filter(e => e.grade === grade).map(e => e.subject))) : [];
+  // Get unique years for selected grade+subject
+  const periods = (grade && subject)
+    ? Array.from(new Set(availableExams.filter(e => e.grade === grade && e.subject === subject).map(e => e.year.toString())))
+    : [];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,22 +61,40 @@ const FormModal: React.FC<FormModalProps> = ({ isOpen, onClose, onSubmit }) => {
               <div className="space-y-4">
                 <div>
                   <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                    <BookOpen className="w-4 h-4" />
-                    Subject
+                    Grade
                   </label>
                   <select
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
+                    value={grade}
+                    onChange={(e) => { setGrade(e.target.value); setSubject(""); setPeriod(""); }}
                     className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg 
                       focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-transparent
                       text-gray-900 dark:text-white"
                     required
                   >
+                    <option value="">Select Grade</option>
+                    {grades.map((g) => (
+                      <option key={g} value={g}>Grade {g}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    <BookOpen className="w-4 h-4" />
+                    Subject
+                  </label>
+                  <select
+                    value={subject}
+                    onChange={(e) => { setSubject(e.target.value); setPeriod(""); }}
+                    className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg 
+                      focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-transparent
+                      text-gray-900 dark:text-white"
+                    required
+                    disabled={!grade}
+                  >
                     <option value="">Select a Subject</option>
                     {subjects.map((subj) => (
-                      <option key={subj} value={subj}>
-                        {subj}
-                      </option>
+                      <option key={subj} value={subj}>{subj}</option>
                     ))}
                   </select>
                 </div>
@@ -85,30 +111,12 @@ const FormModal: React.FC<FormModalProps> = ({ isOpen, onClose, onSubmit }) => {
                       focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-transparent
                       text-gray-900 dark:text-white"
                     required
+                    disabled={!grade || !subject}
                   >
                     <option value="">Select Year</option>
                     {periods.map((yr) => (
-                      <option key={yr} value={yr}>
-                        {yr}
-                      </option>
+                      <option key={yr} value={yr}>{yr}</option>
                     ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                    Grade
-                  </label>
-                  <select
-                    value={grade}
-                    onChange={(e) => setGrade(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg 
-                      focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-transparent
-                      text-gray-900 dark:text-white"
-                    required
-                  >
-                    <option value="">Select Grade</option>
-                    <option value="12">Grade 12</option>
                   </select>
                 </div>
               </div>

@@ -29,8 +29,10 @@ import LiveSessions from './Community/LiveSessions/LiveSessions';
 import Joyride, { CallBackProps, STATUS } from 'react-joyride';
 import { motion } from 'framer-motion';
 import { TourEvent, TourActiveEvent } from './components/Header';
-import { ToastContainer, Bounce } from 'react-toastify';
+import { ToastContainer, Bounce, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
+import SessionTimeoutHandler from './components/SessionTimeoutHandler';
+import VirtualLabPage from './pages/VirtualLabPage';
 
 function App() {
     const { isSignedIn, user } = useUser();
@@ -79,11 +81,16 @@ function App() {
         },
         {
             target: '.hidden.md\\:flex.items-center.space-x-8 > div:nth-child(2)',
-            content: 'Connect with other students and join study groups.',
+            content: 'Access interactive virtual labs for science and math here.',
             placement: 'bottom' as const
         },
         {
             target: '.hidden.md\\:flex.items-center.space-x-8 > div:nth-child(3)',
+            content: 'Connect with other students and join study groups.',
+            placement: 'bottom' as const
+        },
+        {
+            target: '.hidden.md\\:flex.items-center.space-x-8 > div:nth-child(4)',
             content: 'Find learning materials and helpful resources.',
             placement: 'bottom' as const
         },
@@ -232,9 +239,10 @@ function App() {
                             <Route path="/quize-and-progress" element={<ProtectedRoute2><Apps /></ProtectedRoute2>} />
                             <Route path="/on-boarding" element={<OnboardingFlow />} />
                             <Route path="/dashboard" element={<ProtectedRoute2><Dashboard /></ProtectedRoute2>} />
-                            <Route path="/subscription" element={<Subscription />} />
+                            <Route path="/subscription" element={<ProtectedRoute2><Subscription /></ProtectedRoute2>} />
                             <Route path="/payment-callback" element={<PaymentCallback />} />
                             <Route path="/exam" element={<ProtectedRoute2><ExamApp /></ProtectedRoute2>} />
+                            <Route path="/virtual-lab" element={<ProtectedRoute2><VirtualLabPage /></ProtectedRoute2>} />
                             <Route path="/community" element={<ProtectedRoute2><CommunityPage /></ProtectedRoute2>} />
                             <Route path="/community/myPost" element={<ProtectedRoute2><MyPost profilePicture={img1} name="Sample User" email="sample@example.com" /></ProtectedRoute2>} />
                             <Route path="/community/myGroup" element={<MyGroup />} />
@@ -247,6 +255,25 @@ function App() {
                         </Routes>
                     </div>
                 </div>
+                {/* Global Toast Container */}
+                {/* Session Timeout Handler */}
+                {isSignedIn && (
+                    <SessionTimeoutHandler 
+                        timeoutMinutes={30} // Logs out after 30 minutes of inactivity
+                        warningMinutes={1} // Shows warning 1 minute before timeout
+                        onWarning={() => {
+                            toast.warning('Your session is about to expire due to inactivity', {
+                                toastId: 'session-warning'
+                            });
+                        }}
+                        onTimeout={() => {
+                            toast.info('You have been logged out due to inactivity', {
+                                toastId: 'session-timeout'
+                            });
+                        }}
+                    />
+                )}
+                
                 {/* Global Toast Container */}
                 <ToastContainer
                     position="top-center"

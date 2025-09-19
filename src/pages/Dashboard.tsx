@@ -50,6 +50,7 @@ import SubscriptionModal from "../components/SubscriptionModal";
 import { UserButton, useUser, useClerk } from '@clerk/clerk-react';
 import PDFPreview from "../components/PDFPreview";
 import { SubscriptionPlan, hasFeatureAccess } from "../utils/subscriptionUtils";
+import PersonalizedLessonPlans from "../components/PersonalizedLessonPlans";
 
 // Helper function to load and parse chat history robustly
 const loadChatHistoryFromLocalStorage = (): chatH[] => {
@@ -105,7 +106,7 @@ interface chatH {
 // Add new interface for course data
 interface CourseData {
   _id: string;
-  grade: string;
+  grade: string; // Grade is a string '6', '7', '8', '12' etc.
   courseName: string;
   accuracy: string;
   courseDescription: string;
@@ -130,9 +131,9 @@ export default function Dashboard() {
 
   const [input, setInput] = useState("");
   const [reinput, setReinput] = useState("");
-  const [expandedGrade, setExpandedGrade] = useState<number | null>(null);
+  const [expandedGrade, setExpandedGrade] = useState<string | null>(null); // Keep as string to match g.level
   const [selectedCourse, setSelectedCourse] = useState<{
-    grade: number;
+    grade: string; // Keep as string
     course: string;
   } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -174,6 +175,7 @@ export default function Dashboard() {
   const [courses, setCourses] = useState<CourseData[]>([]);
   const [showChatHistory, setShowChatHistory] = useState(true);
   const [isImageLoading, setIsImageLoading] = useState(false);
+  const [showLessonPlans, setShowLessonPlans] = useState(false);
 
   // const CHAPA_SECRET_KEY = import.meta.env.VITE_CHAPA_SECRET_KEY;
   // const userCurrentCreditRef = useRef<string>("");
@@ -218,7 +220,7 @@ export default function Dashboard() {
     // to get the username when the page load
     setCurrentUsername(user?.emailAddresses[0].emailAddress as string);
 
-    // invoke this function to get the current user id and plan
+    // invoke this function to get the current user's credit
     if (user?.emailAddresses[0].emailAddress) {
       getCurrentUserId();
     }
@@ -334,22 +336,24 @@ export default function Dashboard() {
       try {
         // Record the start time
         const startTime = new Date();
-
-        const response = await axios.post(
-          "https://tuned-models.onrender.com/api/tuned-model/generate",
-          // "http://localhost:9000/api/tuned-model/generate",
-          {
-            question: input,
-            grade: selectedCourse.grade,
-            subject: selectedCourse.course
-            // email: userEmail,
-          }
+        
+        // Use the context validation middleware
+        const { processModelRequest } = await import('../services/contextValidationService');
+        
+        // Process the request through our middleware first
+        // Using more permissive validation for better user experience
+        const responseData = await processModelRequest(
+          input,
+          selectedCourse.course,
+          selectedCourse.grade,
+          { threshold: 0.25, strictMode: false }
         );
-
-        // Full API Response Status, Headers, Data
-        console.log("Full API Response Status:", response.status);
-        console.log("Full API Response Headers:", response.headers);
-        console.log("Full API Response Data:", response.data);
+        
+        // Check if it's a context error (out of scope request)
+        const isContextError = responseData.isContextError;
+        
+        // Log the response data
+        console.log("API Response Data:", responseData);
 
         // Record the end time and calculate the duration
         const endTime = new Date();
@@ -359,13 +363,29 @@ export default function Dashboard() {
           requestTime: startTime.toISOString(),
           responseTime: endTime.toISOString(),
           duration: duration,
-          grade: selectedCourse.grade,
+          grade: parseInt(selectedCourse.grade),
           subject: selectedCourse.course
         });
 
-        const aiMessage: Message = { text: response.data.answer, isAI: true };
+        const aiMessage: Message = { 
+          text: responseData.answer, 
+          isAI: true 
+        };
 
-        // Calculate token usage for this interaction
+        // If this is a context error, we don't deduct tokens/credits
+        if (isContextError) {
+          // Add the AI message to the conversation but don't deduct credits
+          setMessages((prev) => [...prev, aiMessage]);
+          
+          if (!showIcons) {
+            setShowIcons(true);
+          }
+          
+          // Skip the rest of the processing
+          return;
+        }
+
+        // Calculate token usage for this interaction (only if not a context error)
         const tokenUsage = calculateTokenUsage(userMessage.text, aiMessage.text);
         console.log('Token Usage:', tokenUsage);
 
@@ -384,15 +404,15 @@ export default function Dashboard() {
           }
 
           // We subtract tokens from credit (negative value)
-          const response = await axios.put(
+          const creditResponse = await axios.put(
             `https://extreamx-backend.onrender.com/api/v1/onboard/credit/${userID}/${-tokenUsage.totalTokens}`
           );
 
-          console.log('Credit update response:', response.data);
+          console.log('Credit update response:', creditResponse.data);
           // Update the local state with new credit value
-          setUserCurrentCredit(response.data.remainingCredits.toString());
-          toast.success(`Tokens used: ${tokenUsage.totalTokens}. Remaining credits: ${response.data.remainingCredits}`);
-          setRenderNewCreditValue(response.data.remainingCredits);
+          setUserCurrentCredit(creditResponse.data.remainingCredits.toString());
+          toast.success(`Tokens used: ${tokenUsage.totalTokens}. Remaining credits: ${creditResponse.data.remainingCredits}`);
+          setRenderNewCreditValue(creditResponse.data.remainingCredits);
         } catch (creditError) {
           console.error('Error updating credit:', creditError);
           toast.error('Failed to update credit balance');
@@ -517,15 +537,16 @@ export default function Dashboard() {
     handleSendMessage();
   };
 
-  const handleCourseSelect = (grade: number, course: string) => {
+  const handleCourseSelect = (grade: string, course: string) => { // Accept string for grade
     setSelectedCourse({ grade, course });
     setMessages([
       {
-        text: `Welcome to Grade ${grade.toString().replace("grade", "")} ${course}! How can I help you today?`,
+        text: `Selected ${course} for Grade ${grade}. Ready to start learning?`,
         isAI: true,
       },
     ]);
-    setShowPDFPreview(true);
+    // Collapse other grades
+    setExpandedGrade(grade); // Keep as string
   };
 
   // Function to handle logout
@@ -761,48 +782,51 @@ export default function Dashboard() {
                     g.level === user_gradeLevel && (
                       <div key={g.level} className="rounded-lg overflow-hidden shadow-sm">
                         <button
-                          onClick={() =>
-                            setExpandedGrade(
-                              expandedGrade === g.level ? null : g.level
-                            )
-                          }
-                          className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center' : 'justify-between'} p-3 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 transition-all duration-200`}
+                          onClick={() => {
+                            if (expandedGrade === g.level) {
+                              setExpandedGrade(null);
+                            } else {
+                              setExpandedGrade(g.level); // g.level is already a string
+                            }
+                          }}
+                          className={`w-full flex items-center justify-between p-3 text-left rounded-lg transition-all duration-200
+                            ${expandedGrade === g.level
+                              ? "bg-gray-100 dark:bg-gray-700/60"
+                              : "hover:bg-gray-50 dark:hover:bg-gray-700/30"
+                            }
+                          `}
                         >
-                          {isSidebarCollapsed ? (
-                            <span className="font-medium text-sm text-gray-900 dark:text-white">G{g.level.replace('grade', '')}</span>
+                          <span className="flex items-center gap-2">
+                            <Layers3 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+                            <span className="text-base font-semibold text-gray-800 dark:text-gray-200">
+                              Grade {g.level}
+                            </span>
+                          </span>
+                          {expandedGrade === g.level ? (
+                            <ChevronDown className="w-5 h-5 text-gray-500 dark:text-gray-400" />
                           ) : (
-                            <>
-                              <span className="font-medium text-sm text-gray-900 dark:text-white">
-                                Grade {g.level.replace('grade', '')}
-                              </span>
-                              {expandedGrade === g.level ? (
-                                <ChevronDown className="h-4 w-4 text-gray-500" />
-                              ) : (
-                                <ChevronRight className="h-4 w-4 text-gray-500" />
-                              )}
-                            </>
+                            <ChevronRight className="w-5 h-5 text-gray-500 dark:text-gray-400" />
                           )}
                         </button>
+                        {/* Subject List */}
                         {expandedGrade === g.level && !isSidebarCollapsed && (
                           <div className="pl-3 py-1 bg-gray-50/50 dark:bg-gray-800/50">
                             {g.courses.map((course) => (
                               <button
                                 key={course.name}
                                 onClick={() => {
-                                  handleCourseSelect(g.level, course.name);
+                                  handleCourseSelect(g.level, course.name); // g.level is string
                                   console.log(course.name);
                                 }}
-                                className={`w-full flex items-center justify-between gap-2 p-2 text-left rounded-md transition-all duration-200 ${selectedCourse?.grade === g.level &&
+                                className={`w-full flex items-center justify-between gap-2 p-2 text-left rounded-md transition-all duration-200 ${
+                                  selectedCourse?.grade === g.level && // Both are strings
                                   selectedCourse?.course === course.name
-                                  ? "bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 shadow-sm"
-                                  : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-                                  }`}
+                                    ? "bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 shadow-sm"
+                                    : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                                }`}
                               >
-                                <span className="text-base">{course.icon}</span>
                                 <span className="text-sm font-medium">{course.name}</span>
-                                <span className="ml-auto text-xs px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400">
-                                  {course.accuracy}%
-                                </span>
+                                <span className="text-base">{course.icon}</span>
                               </button>
                             ))}
                           </div>
@@ -810,6 +834,23 @@ export default function Dashboard() {
                       </div>
                     )
                 )}
+
+                {/* Personalized Lesson Plans Button */}
+                <div className="relative group mb-3">
+                  <button
+                    onClick={() => setShowLessonPlans(!showLessonPlans)}
+                    className={`flex items-center justify-center ${isSidebarCollapsed ? 'w-12 h-12 mx-auto rounded-full' : 'w-full h-12 rounded-lg'} ${showLessonPlans ? 'bg-gradient-to-r from-amber-500 to-amber-600' : 'bg-gradient-to-r from-green-600 to-teal-600'} text-white p-3 shadow-md hover:shadow-lg transition-all duration-200 ease-in-out hover:opacity-90 transform hover:-translate-y-0.5`}
+                  >
+                    {isSidebarCollapsed ? (
+                      <FolderClock className="w-5 h-5" />
+                    ) : (
+                      <>
+                        <p className="text-sm font-medium">{showLessonPlans ? 'Hide Lesson Plans' : 'View Lesson Plans'}</p>
+                        <FolderClock className="ml-2 w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+                </div>
 
                 {/* Quiz and Progress Link */}
                 <div className="relative group">
@@ -1018,6 +1059,13 @@ export default function Dashboard() {
                 </div>
               )}
 
+              {/* Personalized Lesson Plans Modal */}
+              <PersonalizedLessonPlans 
+                userEmail={userEmail || ''} 
+                isOpen={showLessonPlans} 
+                onClose={() => setShowLessonPlans(false)} 
+              />
+                
               {/* Messages */}
               <div className="flex-1 p-4 overflow-y-auto space-y-4">
                 {messages.map((message, index) => (
@@ -1067,16 +1115,10 @@ export default function Dashboard() {
 
                           {/* Response Time and Metadata */}
                           {index === messages.length - 1 && responseTime !== null && (
-                            <div className="mt-1 text-xs text-gray-400 flex flex-wrap gap-2">
-                              <span>Response time: {(responseTime / 1000).toFixed(2)}s</span>
-                              {responseMetadata && (
-                                <>
-                                  <span>•</span>
-                                  <span>Time: {responseMetadata.requestTime}</span>
-                                  <span>•</span>
-                                  <span>Model: {responseMetadata.model}</span>
-                                </>
-                              )}
+                            <div className="mt-2 text-xs text-gray-500 dark:text-gray-400 flex items-center gap-2">
+                              <span title={`Request sent: ${responseMetadata?.requestTime}\nResponse received: ${responseMetadata?.responseTime}`}>Response time: {responseMetadata?.duration.toFixed(2)}s</span>
+                              <span>| Grade: {responseMetadata?.grade}</span>
+                              <span>| Subject: {responseMetadata?.subject}</span>
                             </div>
                           )}
                         </div>
@@ -1103,7 +1145,7 @@ export default function Dashboard() {
               {showImageUpload && (
                 <div className="fixed inset-0 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-all duration-200">
                   <div className="bg-white dark:bg-gray-800 rounded-lg w-full max-w-md p-6 shadow-xl border border-gray-200 dark:border-gray-700">
-                    <div className="flex justify-between items-center mb-4">
+                    <div className="flex items-center justify-between mb-4">
                       <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
                         Upload an Image
                       </h3>

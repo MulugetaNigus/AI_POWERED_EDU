@@ -18,7 +18,8 @@ export const featureRequirements: Record<string, SubscriptionPlan> = {
   'advanced-image-analysis': 'premium',
   'detailed-quiz-analytics': 'premium',
   'educational-resources': 'premium',
-  'priority-support': 'premium'
+  'priority-support': 'premium',
+  'virtual-lab': 'premium'
 };
 
 // Plan hierarchy for access control

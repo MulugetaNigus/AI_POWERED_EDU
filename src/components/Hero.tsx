@@ -209,7 +209,7 @@ export default function Hero() {
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        videoUrl="https://www.youtube.com/embed/YX_r5fptTZw?si=tfT4n9ol9oN49BH7"
+        videoUrl="https://youtu.be/MoNAcmquwCc?si=l3_62ZMU00Qt2yPG"
       />
     </div>
   );

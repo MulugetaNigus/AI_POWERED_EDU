@@ -60,6 +60,7 @@ const plans: Plan[] = [
       'Advanced Image Analysis',
       'Detailed Quiz Analytics',
       'All Educational Resources',
+      'Interactive Virtual Lab Access',
       'Priority Support'
     ]
   }

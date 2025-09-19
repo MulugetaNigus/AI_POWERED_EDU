@@ -161,11 +161,8 @@ export default function Sidebar({
                               : "text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700"
                           }`}
                         >
-                          {subjectIcons[subject.courseName] || <BookText className="w-4 h-4" />}
                           <span>{subject.courseName}</span>
-                          <span className="ml-auto text-xs text-gray-500">
-                            {subject.accuracy}%
-                          </span>
+                          {subjectIcons[subject.courseName] || <BookText className="w-4 h-4" />}
                         </button>
                       ))}
                     </div>

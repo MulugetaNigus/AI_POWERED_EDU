@@ -1,18 +1,43 @@
 import React, { useState, useEffect } from 'react';
 import FormModal from './FormModal';
 import DisplayQuestions from './DIsplayQuestions';
-import DummyQuestions from './DummyQuestions';
 import ExamHeader from './ExamHeader';
 import { motion } from 'framer-motion';
 import { BookOpen, Clock, Award } from 'lucide-react';
-import { ExamDetails, ExamQuestion } from './types';
+import { ExamDetails, ExamQuestionFromDB, TransformedQuestion, DBQuestion } from './types';
 
 const ExamApp: React.FC = () => {
     const [isFormModalOpen, setIsFormModalOpen] = useState(false);
     const [examDetails, setExamDetails] = useState<ExamDetails | null>(null);
-    const [questions, setQuestions] = useState<ExamQuestion[]>([]);
+    const [questions, setQuestions] = useState<TransformedQuestion[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+
+    const [allFetchedExams, setAllFetchedExams] = useState<ExamQuestionFromDB[]>([]);
+    const [loadingAllExams, setLoadingAllExams] = useState(true);
+    const [errorAllExams, setErrorAllExams] = useState<string | null>(null);
+
+    useEffect(() => {
+        const fetchAllExamsForModal = async () => {
+            try {
+                setLoadingAllExams(true);
+                setErrorAllExams(null);
+                const response = await fetch('https://extreamx-backend.onrender.com/api/v1/getAllExamQuestions');
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                const data: ExamQuestionFromDB[] = await response.json();
+                setAllFetchedExams(data);
+            } catch (err: any) {
+                console.error('Failed to fetch all exams for modal:', err);
+                setErrorAllExams(err.message || 'Failed to load available exams. Please try refreshing the page.');
+                setAllFetchedExams([]);
+            } finally {
+                setLoadingAllExams(false);
+            }
+        };
+        fetchAllExamsForModal();
+    }, []);
 
     useEffect(() => {
         if (examDetails) {
@@ -21,24 +46,24 @@ const ExamApp: React.FC = () => {
     }, [examDetails]);
 
     const fetchQuestions = async () => {
+        if (!examDetails) return;
         try {
             setLoading(true);
-            const response = await fetch('https://extreamx-backend.onrender.com/api/v1/getAllExamQuestions');
-            const data = await response.json();
-            
-            const filteredQuestions = data.filter((q: ExamQuestion) => 
-                q.subject === examDetails?.subject && 
-                q.grade === examDetails?.grade &&
-                q.year.toString() === examDetails?.period
+            setError(null);
+            const filteredExams = allFetchedExams.filter((exam: ExamQuestionFromDB) => 
+                exam.subject === examDetails.subject && 
+                exam.grade === examDetails.grade &&
+                exam.year.toString() === examDetails.period
             );
 
-            if (filteredQuestions.length === 0) {
+            if (filteredExams.length === 0 || filteredExams[0].questions.length === 0) {
                 setError('No questions found for the selected criteria');
+                setQuestions([]);
+                setLoading(false);
                 return;
             }
 
-            // Transform the questions into the required format
-            const transformedQuestions = filteredQuestions[0].questions.map(q => ({
+            const transformedQuestions: TransformedQuestion[] = filteredExams[0].questions.map((q: DBQuestion) => ({
                 question: q.question,
                 alternatives: q.options,
                 answer: q.options[q.correctAnswer],
@@ -47,8 +72,9 @@ const ExamApp: React.FC = () => {
 
             setQuestions(transformedQuestions);
         } catch (err) {
-            setError('Failed to fetch questions');
+            setError('Failed to fetch questions for the exam.');
             console.error(err);
+            setQuestions([]);
         } finally {
             setLoading(false);
         }
@@ -61,25 +87,76 @@ const ExamApp: React.FC = () => {
     const handleFormSubmit = (details: ExamDetails) => {
         setExamDetails(details);
         setIsFormModalOpen(false);
+        setError(null);
     };
 
     const handleFormClose = () => {
         setIsFormModalOpen(false);
     };
 
-    if (loading) {
+    if (loadingAllExams) {
         return <div className="min-h-screen flex items-center justify-center">
             <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-blue-500"></div>
+            <p className="ml-4 text-xl text-gray-700 dark:text-gray-300">Loading available exams...</p>
         </div>;
     }
 
-    if (error) {
-        return <div className="min-h-screen flex flex-col items-center justify-center">
-            <div className="bg-green-500 text-white rounded-lg p-4 text-xl">
-                {error}
+    if (errorAllExams) {
+        return (
+            <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800">
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="max-w-lg w-full mx-auto bg-white dark:bg-gray-800 rounded-2xl shadow-xl p-10 text-center border border-gray-200 dark:border-gray-700"
+              >
+                <BookOpen className="w-14 h-14 text-red-500 mx-auto mb-4" />
+                <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">Error Loading Exams</h2>
+                <p className="text-lg text-gray-600 dark:text-gray-300 mb-4">
+                  {errorAllExams}
+                </p>
+                <button
+                    onClick={() => window.location.reload()}
+                    className="px-6 py-3 bg-gradient-to-r from-blue-500 to-purple-500 text-white font-semibold rounded-lg shadow hover:from-blue-600 hover:to-purple-600 transition-colors"
+                >
+                    Try Again
+                </button>
+              </motion.div>
             </div>
-            <button onClick={() => window.location.href = "/"} className="mt-4 px-4 py-2 bg-white text-green-500 rounded hover:bg-green-500 hover:text-white transition-colors duration-300">Return to Home Page</button>
+        );
+    }
+
+    if (loading) {
+        return <div className="min-h-screen flex items-center justify-center">
+            <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-blue-500"></div>
+             <p className="ml-4 text-xl text-gray-700 dark:text-gray-300">Loading your exam...</p>
         </div>;
+    }
+
+    if (error && examDetails) {
+        return (
+            <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800">
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="max-w-lg w-full mx-auto bg-white dark:bg-gray-800 rounded-2xl shadow-xl p-10 text-center border border-gray-200 dark:border-gray-700"
+              >
+                <BookOpen className="w-14 h-14 text-red-500 mx-auto mb-4" />
+                <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">Error Loading Exam</h2>
+                <p className="text-lg text-gray-600 dark:text-gray-300 mb-4">
+                  {error}
+                </p>
+                <div className="flex flex-col items-center gap-2">
+                  <button
+                    onClick={() => window.location.href = "/"}
+                    className="px-6 py-3 bg-gradient-to-r from-blue-500 to-purple-500 text-white font-semibold rounded-lg shadow hover:from-blue-600 hover:to-purple-600 transition-colors"
+                  >
+                    Return to Home Page
+                  </button>
+                  <span className="text-xs text-gray-400 mt-1">Need help? Contact support for more info.</span>
+                </div>
+              </motion.div>
+            </div>
+        );
     }
 
     return (
@@ -149,8 +226,28 @@ const ExamApp: React.FC = () => {
                     {questions.length > 0 ? (
                         <DisplayQuestions questions={questions} />
                     ) : (
-                        <div className="min-h-screen flex items-center justify-center text-gray-600 dark:text-gray-300">
-                            No questions available for the selected criteria
+                        <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800">
+                          <motion.div
+                            initial={{ opacity: 0, y: 20 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            className="max-w-lg w-full mx-auto bg-white dark:bg-gray-800 rounded-2xl shadow-xl p-10 text-center border border-gray-200 dark:border-gray-700"
+                          >
+                            <BookOpen className="w-14 h-14 text-blue-500 mx-auto mb-4" />
+                            <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">No Exam Found</h2>
+                            <p className="text-lg text-gray-600 dark:text-gray-300 mb-4">
+                              Sorry, we couldn't find any exam questions for your selected subject, grade, and year.<br />
+                              Please try a different combination or check back later as we update our database regularly.
+                            </p>
+                            <div className="flex flex-col items-center gap-2">
+                              <button
+                                onClick={() => window.location.href = "/"}
+                                className="px-6 py-3 bg-gradient-to-r from-blue-500 to-purple-500 text-white font-semibold rounded-lg shadow hover:from-blue-600 hover:to-purple-600 transition-colors"
+                              >
+                                Return to Home Page
+                              </button>
+                              <span className="text-xs text-gray-400 mt-1">Need help? Contact support for more info.</span>
+                            </div>
+                          </motion.div>
                         </div>
                     )}
                 </>
@@ -160,6 +257,7 @@ const ExamApp: React.FC = () => {
                 isOpen={isFormModalOpen}
                 onClose={handleFormClose}
                 onSubmit={handleFormSubmit}
+                availableExams={allFetchedExams}
             />
         </div>
     );

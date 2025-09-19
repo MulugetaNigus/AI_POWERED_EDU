@@ -3,7 +3,7 @@ import Confetti from 'react-confetti';
 import Modal from './Modal';
 import ExamHeader from './ExamHeader';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, X, ChevronLeft, ChevronRight, HelpCircle, Trophy } from 'lucide-react';
+import { Check, X, ChevronLeft, ChevronRight, HelpCircle, Trophy, Square } from 'lucide-react';
 
 interface Question {
   question: string;
@@ -34,6 +34,7 @@ const DisplayQuestions: React.FC<DisplayQuestionsProps> = ({ questions }) => {
   const [progress, setProgress] = useState(0);
   const [correctAnswers, setCorrectAnswers] = useState(0);
   const [showResultModal, setShowResultModal] = useState(false);
+  const [endExamClicked, setEndExamClicked] = useState(false);
 
   if (!questions || questions.length === 0) {
     return (
@@ -95,7 +96,16 @@ const DisplayQuestions: React.FC<DisplayQuestionsProps> = ({ questions }) => {
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      <ExamHeader />
+      {/* ExamHeader with End Exam button overlay */}
+      <div className="relative">
+        <ExamHeader />
+        {/* <button
+          onClick={() => { setShowResultModal(true); setEndExamClicked(true); }}
+          className="absolute top-4 right-8 z-50 px-5 py-2 bg-red-600 text-white rounded-lg font-semibold shadow hover:bg-red-700 transition-colors"
+        >
+          <Square className="inline w-4 h-4 mr-2 -mt-1" /> End Exam
+        </button> */}
+      </div>
 
       <div className="container mx-auto px-4 pt-28">
         {/* Progress Bar */}
@@ -120,6 +130,15 @@ const DisplayQuestions: React.FC<DisplayQuestionsProps> = ({ questions }) => {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5 }}
         >
+          {/* End Exam button inside the card, top right */}
+          <div className="flex justify-end mb-2">
+            <button
+              onClick={() => { setShowResultModal(true); setEndExamClicked(true); }}
+              className="px-4 py-1 bg-red-600 text-white rounded-lg font-semibold shadow hover:bg-red-700 transition-colors"
+            >
+              <Square className="inline w-4 h-4 mr-1 -mt-1" /> End Exam
+            </button>
+          </div>
           <h2 className="text-xl md:text-2xl font-bold text-gray-800 dark:text-white mb-8">
             {currentQuestion.question}
           </h2>
@@ -230,11 +249,11 @@ const DisplayQuestions: React.FC<DisplayQuestionsProps> = ({ questions }) => {
                   Score: {Math.round((correctAnswers / questions.length) * 100)}%
                 </div>
                 <button
-                  onClick={() => window.location.href = "/exam"}
+                  onClick={() => { window.location.href = "/"; }}
                   className="w-full px-4 py-3 bg-blue-600 text-white font-semibold rounded-lg
                     hover:bg-blue-700 transition-colors"
                 >
-                  Finish
+                  {endExamClicked ? 'Return Home' : 'Finish'}
                 </button>
               </div>
             </motion.div>
