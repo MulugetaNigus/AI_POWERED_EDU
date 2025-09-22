@@ -13,7 +13,7 @@ import { useProgressStore } from "./store/progressStore";
 import {
   generatePersonalizedFeedback,
   generateQuestionsForSubject,
-} from "./lib/gemini";
+} from "./lib/extreamx-api";
 import PDFUploader from "./PDFUploader";
 import LoadingQuiz from "./LoadingQuiz";
 import ChapterModal from "./ChapterModal";
@@ -48,7 +48,7 @@ export default function Quiz({ subject, grade }: QuizProps) {
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
   const [showExplanation, setShowExplanation] = useState(false);
   const [answers, setAnswers] = useState<
-    { correct: boolean; questionIndex: number }[]
+    { correct: boolean; questionIndex: number; userAnswer: number }[]
   >([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -139,6 +139,11 @@ export default function Quiz({ subject, grade }: QuizProps) {
       setRetryCount(0);
       setError(null);
       setShowChapterModal(false);
+      // Reset quiz state for new quiz
+      setAnswers([]);
+      setCurrentQuestion(0);
+      setSelectedAnswer(null);
+      setShowExplanation(false);
 
       // Update user credits after successful quiz generation
       if (userEmail && result.questions && userID) {
@@ -209,35 +214,64 @@ export default function Quiz({ subject, grade }: QuizProps) {
     const isCorrect = index === questions[currentQuestion].correctAnswer;
     const newAnswers = [
       ...answers,
-      { correct: isCorrect, questionIndex: currentQuestion },
+      { correct: isCorrect, questionIndex: currentQuestion, userAnswer: index },
     ];
     setAnswers(newAnswers);
 
     if (currentQuestion === questions.length - 1) {
       setWaitUntilFeedback(true);
       try {
+        // Transform answers to match the new API format
+        const formattedAnswers = newAnswers.map((answer) => ({
+          question: questions[answer.questionIndex].text,
+          userAnswer: answer.userAnswer,
+          correctAnswer: questions[answer.questionIndex].correctAnswer
+        }));
+        
         const personalizedFeedback = await generatePersonalizedFeedback(
-          newAnswers,
+          formattedAnswers,
           topics,
           subject
         );
         const score = newAnswers.filter((a) => a.correct).length;
         addQuizResult(subject, score, questions.length, personalizedFeedback);
 
-        // Get user email
-        const user_email = JSON.parse(
-          localStorage.getItem("user_info") || "{}"
-        );
+        // Prepare comprehensive enhancement data
+        const enhancementData = {
+          email: userEmail || user?.emailAddresses[0]?.emailAddress || "unknown@example.com",
+          uniqueId: uuidv4(),
+          subject: subject || "General",
+          grade: grade || "12",
+          score: score,
+          totalQuestions: questions.length,
+          percentage: Math.round((score / questions.length) * 100),
+          recommendations: personalizedFeedback.recommendations || [],
+          strengths: personalizedFeedback.strengths || [],
+          weaknesses: personalizedFeedback.weaknesses || [],
+          topics: topics || [],
+          timestamp: new Date().toISOString(),
+          quizData: {
+            questions: questions.length,
+            answers: formattedAnswers.length,
+            difficulty: "medium" // You might want to pass this as a parameter
+          }
+        };
+
+        console.log('💾 Saving enhancement data:', JSON.stringify(enhancementData, null, 2));
 
         // Axios post request to send feedback info to the server
-        await axios.post("https://extreamx-backend.onrender.com/api/v1/enhancement", {
-          email: userEmail + "-" + uuidv4(),
-          recommendations: personalizedFeedback.recommendations,
-          strengths: personalizedFeedback.strengths,
-          weaknesses: personalizedFeedback.weaknesses,
-          subject: subject,
-          score: score,
-        });
+        try {
+          await axios.post("https://extreamx-backend.onrender.com/api/v1/enhancement", enhancementData, {
+            headers: {
+              'Content-Type': 'application/json'
+            }
+          });
+          console.log('✅ Enhancement data saved successfully');
+        } catch (enhancementError) {
+          console.error('❌ Failed to save enhancement data:', enhancementError);
+          console.error('📦 Data that failed to save:', enhancementData);
+          // Don't throw here - we still want to show the feedback even if saving fails
+        }
 
         // Open the modal after successful feedback generation
         setOpen(true);
@@ -246,9 +280,22 @@ export default function Quiz({ subject, grade }: QuizProps) {
           position: "top-center",
         });
       } catch (error) {
-        console.error("Failed to generate feedback:", error);
+        console.error("❌ Failed to generate feedback:", error);
+        
+        // Provide more specific error messages
+        let errorMessage = "Failed to generate feedback. Please try again.";
+        if (axios.isAxiosError(error)) {
+          if (error.response?.status === 400) {
+            errorMessage = "Invalid quiz data. Please retake the quiz.";
+          } else if (error.response?.status === 500) {
+            errorMessage = "Server error. Please try again in a moment.";
+          } else if (error.code === 'NETWORK_ERROR') {
+            errorMessage = "Network error. Please check your connection.";
+          }
+        }
+        
         // Show an error notification
-        toast.error("Failed to generate feedback. Please try again.", {
+        toast.error(errorMessage, {
           position: "top-center",
         });
       } finally {

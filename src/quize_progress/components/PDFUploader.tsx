@@ -1,7 +1,7 @@
 import React, { useCallback } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { FileText, Upload, Loader2, AlertCircle } from 'lucide-react';
-import { analyzePDFContent } from './lib/gemini';
+import { analyzePDFContent } from './lib/extreamx-api';
 import { useProgressStore } from './store/progressStore';
 
 export default function PDFUploader() {

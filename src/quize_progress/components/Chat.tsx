@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Send, Bot, User, Loader2 } from 'lucide-react';
+import ThinkingAnimation from './ThinkingAnimation';
 
 interface Message {
   id: number;
@@ -8,7 +9,7 @@ interface Message {
   status: 'sending' | 'sent' | 'error';
 }
 
-const INITIAL_MESSAGE = {
+const INITIAL_MESSAGE: Message = {
   id: 1,
   text: "Hi! I'm your AI tutor. Ask me anything about your current subject and I'll help you understand it better.",
   sender: 'ai',
@@ -103,14 +104,7 @@ export default function Chat() {
           </div>
         ))}
         {isTyping && (
-          <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-            <Bot className="w-4 h-4" />
-            <div className="flex gap-1">
-              <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
-              <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }} />
-              <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }} />
-            </div>
-          </div>
+          <ThinkingAnimation />
         )}
         <div ref={messagesEndRef} />
       </div>

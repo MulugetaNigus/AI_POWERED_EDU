@@ -7,7 +7,8 @@ interface ProtectedRouteProps {
 }
 
 const ProtectedRoute2: React.FC<ProtectedRouteProps> = ({ children }) => {
-  const { isSignedIn } = useUser();
+  const { isSignedIn, user } = useUser();
+  console.log("user", user);
 
   if (!isSignedIn) {
     return <Navigate to="/signin" />;

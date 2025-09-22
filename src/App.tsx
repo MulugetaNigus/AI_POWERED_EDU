@@ -2,8 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import Home from './pages/Home';
-import SignIn from './pages/SignIn';
-import SignUp from './pages/SignUp';
 import Dashboard from './pages/Dashboard';
 import ProtectedRoute from './components/ProtectedRoute';
 import ProtectedRoute2 from './components/ProtectedRoute2';
@@ -14,8 +12,6 @@ import Subscription from './components/Subscription';
 import PaymentCallback from './pages/PaymentCallback';
 import SignUpPage from './auth/SignUp';
 import SignInPage from './auth/SignIn';
-import ForgotPasswordPage from './auth/ForgotPasswordPage';
-import ResetPasswordPage from './auth/ResetPasswordPage';
 import { useUser } from '@clerk/clerk-react';
 import PageNotFound from './components/PageNotFound';
 import ExamApp from './Exam/ExamApp';
@@ -38,7 +34,7 @@ function App() {
     const { isSignedIn, user } = useUser();
     const [displayOnBoarding, setDisplayOnBoarding] = useState<boolean>(false);
     const [runTour, setRunTour] = useState(false);
-    
+
     // Notify header when tour state changes
     useEffect(() => {
         // Create and dispatch custom event with tour state
@@ -47,15 +43,15 @@ function App() {
         });
         TourActiveEvent.dispatchEvent(tourStateEvent);
     }, [runTour]);
-    
+
     // Listen for tour events to toggle tour on/off
     useEffect(() => {
         const handleTourEvent = () => {
             setRunTour(prevState => !prevState);
         };
-        
+
         TourEvent.addEventListener('start-tour', handleTourEvent);
-        
+
         return () => {
             TourEvent.removeEventListener('start-tour', handleTourEvent);
         };
@@ -149,7 +145,7 @@ function App() {
     // Handle tour callbacks
     const handleTourCallback = (data: CallBackProps) => {
         const { status } = data;
-        
+
         if (status === STATUS.FINISHED || status === STATUS.SKIPPED) {
             setRunTour(false);
         }
@@ -201,34 +197,34 @@ function App() {
                         <div className="absolute top-0 right-0 w-96 h-96 bg-blue-100/50 dark:bg-blue-900/20 rounded-full blur-3xl" />
                         <div className="absolute -bottom-20 -left-20 w-96 h-96 bg-purple-100/50 dark:bg-purple-900/20 rounded-full blur-3xl" />
                         <div className="absolute top-1/3 left-1/4 w-64 h-64 bg-yellow-100/30 dark:bg-yellow-900/10 rounded-full blur-3xl" />
-                        
+
                         {/* Animated particles */}
-                        <motion.div 
+                        <motion.div
                             className="absolute top-20 left-1/4 w-3 h-3 bg-blue-400 dark:bg-blue-500 rounded-full"
-                            animate={{ 
+                            animate={{
                                 y: [0, -30, 0],
                                 opacity: [0.2, 1, 0.2]
                             }}
                             transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
                         />
-                        <motion.div 
+                        <motion.div
                             className="absolute top-40 right-1/3 w-2 h-2 bg-yellow-400 dark:bg-yellow-500 rounded-full"
-                            animate={{ 
+                            animate={{
                                 y: [0, -20, 0],
                                 opacity: [0.2, 1, 0.2]
                             }}
                             transition={{ duration: 3, repeat: Infinity, ease: "easeInOut", delay: 1 }}
                         />
-                        <motion.div 
+                        <motion.div
                             className="absolute bottom-40 right-1/4 w-4 h-4 bg-purple-400 dark:bg-purple-500 rounded-full"
-                            animate={{ 
+                            animate={{
                                 y: [0, -25, 0],
                                 opacity: [0.2, 1, 0.2]
                             }}
                             transition={{ duration: 5, repeat: Infinity, ease: "easeInOut", delay: 2 }}
                         />
                     </div>
-                    
+
                     <div className="relative z-10">
                         <Routes>
                             <Route path="/" element={displayOnBoarding ? <OnboardingFlow /> : <Home />} />
@@ -258,7 +254,7 @@ function App() {
                 {/* Global Toast Container */}
                 {/* Session Timeout Handler */}
                 {isSignedIn && (
-                    <SessionTimeoutHandler 
+                    <SessionTimeoutHandler
                         timeoutMinutes={30} // Logs out after 30 minutes of inactivity
                         warningMinutes={1} // Shows warning 1 minute before timeout
                         onWarning={() => {
@@ -273,7 +269,7 @@ function App() {
                         }}
                     />
                 )}
-                
+
                 {/* Global Toast Container */}
                 <ToastContainer
                     position="top-center"
