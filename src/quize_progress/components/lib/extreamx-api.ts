@@ -1,4 +1,4 @@
-import axios, { AxiosError } from 'axios';
+import axios from 'axios';
 
 const API_BASE_URL = 'https://extreamx.up.railway.app';
 const MAX_RETRIES = 3;
@@ -439,12 +439,14 @@ export async function generatePersonalizedFeedback(
  * @param question The student's question
  * @param subject Subject area (optional)
  * @param grade Grade level (optional)
+ * @param abortSignal AbortSignal for request cancellation (optional)
  * @returns Promise with AI response
  */
 export async function chatWithAI(
   question: string,
   subject?: string,
-  grade?: number
+  grade?: number,
+  abortSignal?: AbortSignal
 ): Promise<{ answer: string; subject?: string; grade?: number; curriculum_aligned?: boolean }> {
   return withRetry(async () => {
     try {
@@ -465,7 +467,8 @@ export async function chatWithAI(
       const response = await axios.post(`${API_BASE_URL}/chat`, requestBody, {
         headers: {
           'Content-Type': 'application/json'
-        }
+        },
+        signal: abortSignal
       });
 
       if (!response.data || !response.data.answer) {

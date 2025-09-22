@@ -55,6 +55,7 @@ export default function Dashboard() {
     course: string;
   } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [abortController, setAbortController] = useState<AbortController | null>(null);
   const [showIcons, setShowIcons] = useState(false);
   const [showImageUpload, setShowImageUpload] = useState(false);
   const [user_current_grade, setUser_current_grade] = useState();
@@ -160,6 +161,10 @@ export default function Dashboard() {
       setInput("");
       setIsLoading(true);
 
+      // Create AbortController for request cancellation
+      const controller = new AbortController();
+      setAbortController(controller);
+
       console.log({
         question: input,
         grade: selectedCourse.grade,
@@ -173,7 +178,8 @@ export default function Dashboard() {
         const responseData = await chatWithAI(
           input,
           selectedCourse.course,
-          parseInt(selectedCourse.grade)
+          parseInt(selectedCourse.grade),
+          controller.signal // Pass the abort signal
         );
 
         const isContextError = false;
@@ -248,7 +254,11 @@ export default function Dashboard() {
         if (!showIcons) {
           setShowIcons(true);
         }
-      } catch (error) {
+      } catch (error: any) {
+          console.log('Request was cancelled by user');
+          toast('Request cancelled', { icon: '⏹️' });
+          return;
+
         console.error("Error sending message:", error);
         setMessages((prev) => [
           ...prev,
@@ -259,6 +269,7 @@ export default function Dashboard() {
         ]);
       } finally {
         setIsLoading(false);
+        setAbortController(null);
       }
     }
   };
@@ -372,6 +383,14 @@ export default function Dashboard() {
     }
   };
 
+  const handleStopRequest = () => {
+    if (abortController) {
+      console.log('Stopping current request...');
+      abortController.abort();
+      setAbortController(null);
+    }
+  };
+
   const toggleSidebar = () => {
     setIsSidebarCollapsed(!isSidebarCollapsed);
   };
@@ -444,6 +463,7 @@ export default function Dashboard() {
               onToggleImageUpload={() => setShowImageUpload(!showImageUpload)}
               onImageAnalysis={handleImageAnalysis}
               onNewChat={handleNewChat}
+              onStopRequest={handleStopRequest}
               isMobile={isMobile}
             />
 

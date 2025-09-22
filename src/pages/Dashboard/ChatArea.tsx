@@ -8,8 +8,8 @@ import {
   ImageIcon,
   Plus,
   Send,
-  Loader2,
   MoreVertical,
+  Square,
 } from 'lucide-react';
 import { Message, ResponseMetadata } from './types';
 import MarkdownDisplay from '../../components/MarkdownDisplay';
@@ -34,6 +34,7 @@ interface ChatAreaProps {
   onToggleImageUpload: () => void;
   onImageAnalysis: (analysis: string) => void;
   onNewChat: () => void;
+  onStopRequest: () => void;
   isMobile?: boolean;
 }
 
@@ -56,6 +57,7 @@ export default function ChatArea({
   onToggleImageUpload,
   onImageAnalysis,
   onNewChat,
+  onStopRequest,
   isMobile = false,
 }: ChatAreaProps) {
   const [showOptionsMenu, setShowOptionsMenu] = useState(false);
@@ -199,7 +201,7 @@ export default function ChatArea({
           className={`border-t border-gray-200/50 dark:border-gray-700/50 ${isMobile ? 'p-2' : 'p-4'} bg-white/50 dark:bg-gray-800/50 backdrop-blur-sm`}
         >
           <div className="relative flex flex-col w-full max-w-full sm:max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto">
-            <div className="relative flex items-center w-full overflow-hidden bg-gray-50 dark:bg-gray-800 rounded-2xl shadow-lg border border-gray-300 dark:border-gray-700/50 transition-all duration-200 hover:border-blue-300 dark:hover:border-gray-600 focus-within:ring-2 focus-within:ring-blue-100 dark:focus-within:ring-blue-900/30 focus-within:border-blue-400">
+            <div className="relative flex items-center w-full overflow-hidden bg-gray-50 dark:bg-gray-800 rounded-2xl shadow-lg transition-all duration-300 focus-within:ring-2 focus-within:ring-blue-200/50 dark:focus-within:ring-blue-500/20">
               {/* Input with auto-resize based on content */}
               <textarea
                 value={input}
@@ -256,15 +258,17 @@ export default function ChatArea({
 
                 {/* Send button */}
                 <button
-                  type="submit"
-                  disabled={!selectedCourse || isLoading || !input.trim()}
-                  className={`p-2.5 rounded-full transition-all duration-200 flex items-center justify-center ${!selectedCourse || isLoading || !input.trim()
-                    ? "text-gray-400 dark:text-gray-600"
-                    : "text-white bg-blue-600 hover:bg-blue-700 shadow-md"
+                  type={isLoading ? "button" : "submit"}
+                  disabled={!isLoading && (!selectedCourse || !input.trim())}
+                  onClick={isLoading ? onStopRequest : undefined}
+                  className={`p-2.5 rounded-full transition-all duration-200 flex items-center justify-center ${(!isLoading && (!selectedCourse || !input.trim()))
+                    ? "text-gray-400 dark:text-gray-600 cursor-not-allowed"
+                    : "text-white bg-blue-600 hover:bg-blue-700 shadow-md cursor-pointer"
                     }`}
+                  title={isLoading ? "Stop request" : "Send message"}
                 >
                   {isLoading ? (
-                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <Square className="h-5 w-5" />
                   ) : (
                     <Send className="h-5 w-5" />
                   )}
